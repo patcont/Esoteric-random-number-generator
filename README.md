@@ -12,7 +12,9 @@ together with an omen. One of my first JavaScript projects (2022), refreshed in 
 - The original fortune teller, torches and esoteric font from 2022
 - The number appears glowing **inside the crystal ball** of the photo, which pulses while the gods decide
 - Random omen with every number; uses `crypto.getRandomValues`
-- Ritual music and crackling fire **synthesized live with the Web Audio API** (starts on the first click, mute button top-right)
+- The original crackling fire and ritual music, loaded the modern way: nothing downloads until the first click,
+  Opus files (half the size) with MP3 fallback, streamed through the Web Audio API with smooth fades,
+  paused while the tab is hidden, and the mute button remembers your choice
 - Responsive layout, keyboard accessible, *reduced-motion* friendly
 
 ## Run it
@@ -22,6 +24,6 @@ No build step: open `index.html` or serve the folder (`npx serve .`).
 
 ## 2026 refresh
 
-Same look as the 2022 version, with modern code: the number now lives inside the crystal ball, the layout
-works on phones, the two YouTube-ripped MP3s were replaced by music generated in the browser, and the repo
-dropped unused files. The original code is in the git history.
+Same look and sound as the 2022 version, with modern code: the number now lives inside the crystal ball, the layout
+works on phones, and the audio no longer tries to autoplay with hidden `<audio>` tags (blocked by modern browsers):
+it starts on the first click, weighs half as much and fades in and out. The original code is in the git history.

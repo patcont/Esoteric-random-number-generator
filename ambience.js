@@ -1,114 +1,86 @@
-// Ritual music + crackling fireplace, synthesized with the Web Audio API (no audio files).
-// The 2022 version played two MP3s; this recreates the same mood in code.
+// The original 2022 soundtrack (crackling fireplace + ritual music), played the modern way:
+// - nothing is downloaded until the first click (preload="none")
+// - smaller Opus files where supported, MP3 fallback for older browsers
+// - streamed through the Web Audio API, so it can fade in/out smoothly without
+//   decoding minutes of audio into memory (important on phones)
+// - pauses when the tab is hidden and resumes when you come back
 
-const SCALE = [0, 3, 5, 7, 10, 12, 15] // minor pentatonic-ish, in semitones
-const ROOT = 220 // A3
+const TRACKS = [
+  { name: 'fireplace', volume: 0.85 }, // same mix as 2022
+  { name: 'ritual', volume: 0.065 },
+]
+
+const probe = document.createElement('audio')
+const EXT = probe.canPlayType('audio/ogg; codecs=opus') ? 'opus' : 'mp3'
 
 export function createAmbience() {
   let ctx = null
-  let timers = []
+  let master = null
+  let elements = []
+  let on = false
 
-  function start() {
-    ctx = new AudioContext()
-    const master = ctx.createGain()
+  function setup() {
+    elements = TRACKS.map(({ name, volume }) => {
+      const el = new Audio()
+      el.preload = 'none'
+      el.loop = true
+      el.src = `audio/${name}.${EXT}`
+      el.dataset.volume = volume
+      return el
+    })
+
+    const AC = window.AudioContext || window.webkitAudioContext
+    if (!AC) {
+      // very old browser: plain <audio> volumes
+      elements.forEach((el) => (el.volume = Number(el.dataset.volume)))
+      return
+    }
+    ctx = new AC()
+    master = ctx.createGain()
     master.gain.value = 0
-    master.gain.linearRampToValueAtTime(0.5, ctx.currentTime + 2)
     master.connect(ctx.destination)
-
-    // echo for the melody
-    const delay = ctx.createDelay()
-    delay.delayTime.value = 0.42
-    const feedback = ctx.createGain()
-    feedback.gain.value = 0.38
-    delay.connect(feedback).connect(delay)
-    delay.connect(master)
-
-    // drone: low fifth
-    const lp = ctx.createBiquadFilter()
-    lp.type = 'lowpass'
-    lp.frequency.value = 420
-    lp.connect(master)
-    for (const [f, g] of [[55, 0.16], [82.4, 0.08], [110.3, 0.05]]) {
-      const o = ctx.createOscillator()
-      const og = ctx.createGain()
-      o.type = 'sawtooth'
-      o.frequency.value = f
-      og.gain.value = g
-      o.connect(og).connect(lp)
-      o.start()
-    }
-
-    // ritual melody: a slow, random walk on the scale
-    let idx = 2
-    const note = () => {
-      idx = Math.max(0, Math.min(SCALE.length - 1, idx + [-2, -1, 1, 2][Math.floor(Math.random() * 4)]))
-      const f = ROOT * 2 ** (SCALE[idx] / 12)
-      const o = ctx.createOscillator()
-      const g = ctx.createGain()
-      o.type = 'triangle'
-      o.frequency.value = f
-      const now = ctx.currentTime
-      g.gain.setValueAtTime(0, now)
-      g.gain.linearRampToValueAtTime(0.09, now + 0.05)
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 1.6)
-      o.connect(g)
-      g.connect(master)
-      g.connect(delay)
-      o.start(now)
-      o.stop(now + 1.7)
-      timers.push(setTimeout(note, [600, 600, 900, 1200][Math.floor(Math.random() * 4)]))
-    }
-    timers.push(setTimeout(note, 1500))
-
-    // frame drum: soft thump every 2.4 s
-    const drum = () => {
-      const o = ctx.createOscillator()
-      const g = ctx.createGain()
-      const now = ctx.currentTime
-      o.frequency.setValueAtTime(110, now)
-      o.frequency.exponentialRampToValueAtTime(45, now + 0.25)
-      g.gain.setValueAtTime(0.35, now)
-      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.4)
-      o.connect(g).connect(master)
-      o.start(now)
-      o.stop(now + 0.45)
-      timers.push(setTimeout(drum, 2400))
-    }
-    timers.push(setTimeout(drum, 800))
-
-    // fire crackles: short bursts of filtered noise
-    const len = Math.floor(ctx.sampleRate * 0.05)
-    const noise = ctx.createBuffer(1, len, ctx.sampleRate)
-    const data = noise.getChannelData(0)
-    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * Math.exp(-i / 200)
-    const crackle = () => {
-      const src = ctx.createBufferSource()
-      const hp = ctx.createBiquadFilter()
-      const g = ctx.createGain()
-      src.buffer = noise
-      hp.type = 'highpass'
-      hp.frequency.value = 1500 + Math.random() * 3000
-      g.gain.value = 0.25 + Math.random() * 0.6
-      src.connect(hp).connect(g).connect(master)
-      src.start()
-      timers.push(setTimeout(crackle, 50 + Math.random() * 500))
-    }
-    crackle()
+    elements.forEach((el) => {
+      const gain = ctx.createGain()
+      gain.gain.value = Number(el.dataset.volume)
+      ctx.createMediaElementSource(el).connect(gain).connect(master)
+    })
   }
 
-  function stop() {
-    timers.forEach(clearTimeout)
-    timers = []
-    ctx?.close()
-    ctx = null
+  function fadeTo(value, seconds) {
+    if (!ctx) return
+    const now = ctx.currentTime
+    master.gain.cancelScheduledValues(now)
+    master.gain.setValueAtTime(master.gain.value, now)
+    master.gain.linearRampToValueAtTime(value, now + seconds)
   }
+
+  async function play() {
+    if (!elements.length) setup()
+    await ctx?.resume()
+    await Promise.all(elements.map((el) => el.play().catch(() => {})))
+    fadeTo(1, 1.5)
+  }
+
+  function pause() {
+    fadeTo(0, 0.4)
+    setTimeout(() => {
+      if (!on) elements.forEach((el) => el.pause())
+    }, 450)
+  }
+
+  // Save battery: stop the audio while the tab is in the background
+  document.addEventListener('visibilitychange', () => {
+    if (!on) return
+    if (document.hidden) elements.forEach((el) => el.pause())
+    else play()
+  })
 
   return {
-    isOn: () => Boolean(ctx),
+    isOn: () => on,
     toggle() {
-      if (ctx) stop()
-      else start()
-      return Boolean(ctx)
+      on = !on
+      on ? play() : pause()
+      return on
     },
   }
 }

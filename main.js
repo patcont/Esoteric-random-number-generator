@@ -40,17 +40,27 @@ ask.addEventListener('click', () => {
   }, 1800)
 })
 
-// Sound starts on the first click anywhere, like the 2022 version
+// Sound starts on the first click anywhere, like the 2022 version,
+// unless you muted it last time (remembered in this browser)
 const ambience = createAmbience()
 const soundBtn = $('sound')
+const PREF = 'esoteric:sound'
+const savePref = (on) => {
+  try { localStorage.setItem(PREF, on ? 'on' : 'off') } catch { /* private mode */ }
+}
+const mutedBefore = () => {
+  try { return localStorage.getItem(PREF) === 'off' } catch { return false }
+}
 const showSound = (on) => {
   soundBtn.textContent = on ? '🔊' : '🔇'
   soundBtn.setAttribute('aria-pressed', String(on))
 }
 soundBtn.addEventListener('click', (e) => {
   e.stopPropagation()
-  showSound(ambience.toggle())
+  const on = ambience.toggle()
+  showSound(on)
+  savePref(on)
 })
 document.addEventListener('click', () => {
-  if (!ambience.isOn()) showSound(ambience.toggle())
+  if (!ambience.isOn() && !mutedBefore()) showSound(ambience.toggle())
 }, { once: true })
